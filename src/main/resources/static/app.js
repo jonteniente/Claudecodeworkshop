@@ -13,6 +13,9 @@
   var DEFAULT_PRESET_DAYS = 30;
   var LATE_LIMIT = 20;
   var SVG_NS = 'http://www.w3.org/2000/svg';
+  var THEME_KEY = 'ops-dashboard-theme';
+  var THEMES = ['dark', 'light'];
+  var DEFAULT_THEME = 'dark'; // AC-4: dark unless the user picked otherwise; the OS setting is ignored.
 
   // ---------- API client ----------
 
@@ -102,6 +105,27 @@
     return Math.round((parseIso(iso) - parseIso(today)) / 86400000);
   }
 
+  // ---------- Theme ----------
+
+  /** A stored value if it names a known theme, otherwise the default. */
+  function resolveTheme(stored) {
+    return THEMES.indexOf(stored) === -1 ? DEFAULT_THEME : stored;
+  }
+
+  function otherTheme(theme) {
+    return theme === 'dark' ? 'light' : 'dark';
+  }
+
+  /** localStorage, or null when the browser blocks it. */
+  function themeStorage(document) {
+    try {
+      var view = document.defaultView;
+      return view && view.localStorage ? view.localStorage : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   // ---------- App ----------
 
   function initApp(document, fetchImpl) {
@@ -122,7 +146,8 @@
       chartOnTime: document.getElementById('chart-on-time'),
       chartTickets: document.getElementById('chart-tickets'),
       lateBody: document.getElementById('late-body'),
-      vendors: document.getElementById('vendors-list')
+      vendors: document.getElementById('vendors-list'),
+      themeToggle: document.getElementById('theme-toggle')
     };
 
     var state = {
@@ -136,7 +161,8 @@
       tickets: [],
       vendors: [],
       error: null,
-      vendorsError: null
+      vendorsError: null,
+      theme: DEFAULT_THEME
     };
 
     function svgEl(name, attrs, text) {
@@ -169,6 +195,45 @@
 
     function setKpi(el, value) {
       el.querySelector('.kpi-value').textContent = value;
+    }
+
+    // ---------- Theme ----------
+
+    var storage = themeStorage(document);
+
+    function readStoredTheme() {
+      try {
+        return storage ? storage.getItem(THEME_KEY) : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function storeTheme(theme) {
+      try {
+        if (storage) {
+          storage.setItem(THEME_KEY, theme);
+        }
+      } catch (e) {
+        // Storage full or blocked: the toggle still works, it just is not remembered.
+      }
+    }
+
+    /** Apply a theme to <html> and label the toggle with the theme a click gives you. */
+    function applyTheme(theme) {
+      state.theme = resolveTheme(theme);
+      document.documentElement.setAttribute('data-theme', state.theme);
+      if (els.themeToggle) {
+        var next = otherTheme(state.theme);
+        var name = next.charAt(0).toUpperCase() + next.slice(1);
+        els.themeToggle.textContent = name + ' theme';
+        els.themeToggle.setAttribute('aria-label', 'Switch to ' + next + ' theme');
+      }
+    }
+
+    function toggleTheme() {
+      applyTheme(otherTheme(state.theme));
+      storeTheme(state.theme);
     }
 
     // ---------- Rendering ----------
@@ -345,6 +410,11 @@
       });
     });
 
+    if (els.themeToggle) {
+      els.themeToggle.addEventListener('click', toggleTheme);
+    }
+    applyTheme(readStoredTheme());
+
     var ready = api.health().then(function (health) {
       state.today = health.today;
       var range = applyPreset(DEFAULT_PRESET_DAYS, state.today);
@@ -359,6 +429,7 @@
       state: state,
       load: load,
       selectPreset: selectPreset,
+      toggleTheme: toggleTheme,
       api: api
     };
   }
